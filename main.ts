@@ -1,7 +1,7 @@
 // Erhai Echoes entrypoint (Node 22, standard library only).
 // The game itself is the single static page in game/index.html: three procedurally
-// painted lakeside scenes (Lakeside Dawn, Old Town Dusk, Starry Harbor), each shown
-// as an Original and an Echo with 6-8 hidden differences to click, a timer, three
+// painted lakeside village scenes (Lakeside Dawn, Old Town Dusk, Starry Harbor), each shown
+// as an Original and an Echo with 8-10 hidden differences to click, a timer, three
 // hints, wrong-click penalties, score and star ratings. It loads offline with no
 // library and no network request.
 // This program hands the entry in: it copies game/ and screenshots/ from beside
