@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Erhai Echoes — Spot the Difference</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Georgia, "Times New Roman", serif;
+    background: linear-gradient(160deg, #10222e 0%, #17384a 55%, #1d4a5a 100%);
+    color: #f3ead8; min-height: 100vh; padding: 18px 12px 28px;
+  }
+  header { text-align: center; margin-bottom: 10px; }
+  h1 { font-size: 40px; letter-spacing: 3px; font-weight: normal; }
+  h1 .echo { color: #e8b34b; font-style: italic; }
+  .sub { color: #bcd3da; font-style: italic; margin-top: 2px; font-size: 15px; }
+  #hud {
+    display: flex; justify-content: center; gap: 14px; flex-wrap: wrap;
+    margin: 12px auto; max-width: 1160px;
+  }
+  .pill {
+    background: rgba(255,255,255,.08); border: 1px solid rgba(243,234,216,.35);
+    border-radius: 999px; padding: 7px 18px; font-size: 16px; min-width: 128px; text-align: center;
+  }
+  .pill b { color: #e8b34b; font-variant-numeric: tabular-nums; }
+  #levels { display: flex; justify-content: center; gap: 10px; margin-bottom: 12px; }
+  button {
+    font-family: inherit; font-size: 15px; cursor: pointer; color: #f3ead8;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(243,234,216,.45);
+    border-radius: 999px; padding: 8px 20px; transition: background .15s, transform .1s;
+  }
+  button:hover { background: rgba(232,179,75,.25); }
+  button:active { transform: scale(.97); }
+  button.active { background: #e8b34b; color: #17384a; border-color: #e8b34b; font-weight: bold; }
+  button:disabled { opacity: .45; cursor: default; }
+  #stage { display: flex; justify-content: center; gap: 18px; flex-wrap: wrap; }
+  .panel { text-align: center; }
+  .panel h2 { font-size: 17px; font-weight: normal; letter-spacing: 4px; color: #bcd3da; margin-bottom: 6px; }
+  .frame {
+    position: relative; border: 6px solid #0b1a24; border-radius: 10px;
+    box-shadow: 0 14px 40px rgba(0,0,0,.5); line-height: 0; background: #000;
+  }
+  canvas { border-radius: 4px; cursor: crosshair; max-width: 92vw; height: auto; }
+  #msg { text-align: center; font-size: 19px; min-height: 28px; margin-top: 14px; color: #ffe9b8; }
+  #controls { display: flex; justify-content: center; gap: 10px; margin-top: 6px; }
+  footer { text-align: center; color: #8fb0bc; font-size: 13px; margin-top: 16px; font-style: italic; }
+  .shake { animation: shake .3s; }
+  @keyframes shake { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>ERHAI <span class="echo">Echoes</span></h1>
+  <div class="sub">Three lakeside scenes, each echoed with small changes. Find every difference.</div>
+</header>
+
+<div id="levels">
+  <button data-level="0" class="active">1 · Lakeside Dawn</button>
+  <button data-level="1">2 · Old Town Dusk</button>
+  <button data-level="2">3 · Starry Harbor</button>
+</div>
+
+<div id="hud">
+  <div class="pill">Found <b id="found">0 / 6</b></div>
+  <div class="pill">Time <b id="timer">0:00</b></div>
+  <div class="pill">Hints <b id="hints">3</b></div>
+  <div class="pill">Score <b id="score">0</b></div>
+</div>
+
+<div id="stage">
+  <div class="panel"><h2>ORIGINAL</h2><div class="frame" id="frameA"><canvas id="cvA" width="560" height="400" aria-label="Original scene — click a difference"></canvas></div></div>
+  <div class="panel"><h2>ECHO</h2><div class="frame" id="frameB"><canvas id="cvB" width="560" height="400" aria-label="Echo scene — click a difference"></canvas></div></div>
+</div>
+
+<div id="msg">Click a difference on either picture.</div>
+<div id="controls">
+  <button id="hintBtn">Hint (H)</button>
+  <button id="restartBtn">Restart (R)</button>
+</div>
+<footer>Wrong clicks add 5 seconds · keys 1–3 switch scenes · painted procedurally, no assets</footer>
+
+<script>
+"use strict";
+const W = 560, H = 400;
+
+// Each level: palette + the differences. A difference is drawn one way in the
+// Original and another way (or not at all) in the Echo; (x, y, r) is its click target.
+const LEVELS = [
+  {
+    name: "Lakeside Dawn",
+    sky: ["#f7d9a8", "#f2a56b", "#d97b5f"], sun: [430, 92, 34], sunColor: "#fff3c4",
+    far: "#8a6a7d", near: "#5d4a63", lake: ["#e9a06b", "#7d5a74"], shore: "#3e3348",
+    diffs: [
+      { x: 96,  y: 74,  r: 30, kind: "birds" },
+      { x: 430, y: 92,  r: 40, kind: "sunring" },
+      { x: 150, y: 268, r: 34, kind: "sail" },
+      { x: 330, y: 300, r: 30, kind: "buoy" },
+      { x: 478, y: 330, r: 34, kind: "reeds" },
+      { x: 238, y: 150, r: 30, kind: "kite" },
+    ],
+  },
+  {
+    name: "Old Town Dusk",
+    sky: ["#5a4a7d", "#a85a6d", "#e08a5a"], sun: [110, 120, 28], sunColor: "#ffd9a0",
+    far: "#4a3a5e", near: "#352a47", lake: ["#c97a63", "#4a3a5e"], shore: "#241c33",
+    diffs: [
+      { x: 452, y: 66,  r: 28, kind: "moon" },
+      { x: 180, y: 210, r: 32, kind: "lanterns" },
+      { x: 392, y: 238, r: 30, kind: "window" },
+      { x: 96,  y: 316, r: 34, kind: "boatlamp" },
+      { x: 300, y: 120, r: 30, kind: "birds" },
+      { x: 500, y: 320, r: 32, kind: "reeds" },
+      { x: 262, y: 338, r: 30, kind: "buoy" },
+    ],
+  },
+  {
+    name: "Starry Harbor",
+    sky: ["#0d1b33", "#1c3355", "#2c4a6b"], sun: [472, 70, 24], sunColor: "#f4ecd2",
+    far: "#1a2c47", near: "#12203a", lake: ["#2c4a6b", "#0d1b33"], shore: "#081426",
+    diffs: [
+      { x: 472, y: 70,  r: 34, kind: "moon" },
+      { x: 120, y: 60,  r: 32, kind: "shooting" },
+      { x: 210, y: 262, r: 34, kind: "sail" },
+      { x: 420, y: 300, r: 30, kind: "buoy" },
+      { x: 70,  y: 330, r: 34, kind: "reeds" },
+      { x: 330, y: 150, r: 30, kind: "kite" },
+      { x: 150, y: 180, r: 30, kind: "lanterns" },
+      { x: 505, y: 205, r: 30, kind: "window" },
+    ],
+  },
+];
+// ---------- painting helpers ----------
+function grad(ctx, y0, y1, stops) {
+  const g = ctx.createLinearGradient(0, y0, 0, y1);
+  stops.forEach((c, i) => g.addColorStop(i / (stops.length - 1), c));
+  return g;
+}
+function ridge(ctx, base, amp, seed, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 14) {
+    const y = base - Math.abs(Math.sin(x * 0.011 + seed)) * amp
+                   - Math.abs(Math.sin(x * 0.031 + seed * 2)) * amp * 0.35;
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(W, H);
+  ctx.closePath();
+  ctx.fill();
+}
+function pine(ctx, x, y, s, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x - 2 * s, y - 14 * s, 4 * s, 14 * s);
+  for (let i = 0; i < 3; i++) {
+    const w = (26 - i * 6) * s, yy = y - 12 * s - i * 13 * s;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, yy); ctx.lineTo(x + w / 2, yy); ctx.lineTo(x, yy - 20 * s);
+    ctx.closePath(); ctx.fill();
+  }
+}
+function house(ctx, x, y, w, h, wall, roof, lit) {
+  ctx.fillStyle = wall; ctx.fillRect(x, y - h, w, h);
+  ctx.fillStyle = roof;
+  ctx.beginPath();
+  ctx.moveTo(x - 6, y - h); ctx.lineTo(x + w / 2, y - h - h * 0.55); ctx.lineTo(x + w + 6, y - h);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = lit ? "#ffd98a" : "rgba(0,0,0,.45)";
+  ctx.fillRect(x + w * 0.18, y - h * 0.62, w * 0.2, h * 0.3);
+  ctx.fillRect(x + w * 0.6, y - h * 0.62, w * 0.2, h * 0.3);
+}
+function boat(ctx, x, y, s, hull, sailColor) {
+  ctx.fillStyle = hull;
+  ctx.beginPath();
+  ctx.moveTo(x - 34 * s, y); ctx.lineTo(x + 34 * s, y);
+  ctx.lineTo(x + 22 * s, y + 12 * s); ctx.lineTo(x - 22 * s, y + 12 * s);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = hull; ctx.lineWidth = 3 * s;
+  ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y - 52 * s); ctx.stroke();
+  if (sailColor) {
+    ctx.fillStyle = sailColor;
+    ctx.beginPath();
+    ctx.moveTo(x + 3 * s, y - 50 * s); ctx.lineTo(x + 3 * s, y - 4 * s); ctx.lineTo(x + 30 * s, y - 4 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x - 3 * s, y - 44 * s); ctx.lineTo(x - 3 * s, y - 4 * s); ctx.lineTo(x - 24 * s, y - 4 * s);
+    ctx.closePath(); ctx.fill();
+  }
+}
+function ripples(ctx, seed, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineCap = "round";
+  for (let i = 0; i < 46; i++) {
+    const x = (Math.sin(i * 37.7 + seed) * 0.5 + 0.5) * (W - 60) + 20;
+    const y = 252 + ((i * 53 + seed * 17) % 128);
+    const len = 12 + ((i * 29) % 30);
+    ctx.globalAlpha = 0.16 + ((i * 13) % 10) / 40;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function stars(ctx, seed) {
+  ctx.fillStyle = "#fff";
+  for (let i = 0; i < 130; i++) {
+    const x = (Math.sin(i * 91.3 + seed) * 0.5 + 0.5) * W;
+    const y = ((i * 47 + seed * 31) % 210) + 6;
+    ctx.globalAlpha = 0.35 + ((i * 7) % 10) / 16;
+    const r = (i % 5 === 0) ? 1.8 : 1.1;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------- the shared scene (identical in Original and Echo) ----------
+function paintScene(ctx, lv, levelIdx) {
+  ctx.fillStyle = grad(ctx, 0, 250, lv.sky);
+  ctx.fillRect(0, 0, W, 252);
+  if (levelIdx === 2) stars(ctx, 7);
+  // sun / moon disc (the moon difference overlays a crescent bite on the Echo)
+  const [sx, sy, sr] = lv.sun;
+  const glow = ctx.createRadialGradient(sx, sy, sr * 0.4, sx, sy, sr * 3.2);
+  glow.addColorStop(0, "rgba(255,240,200,.55)");
+  glow.addColorStop(1, "rgba(255,240,200,0)");
+  ctx.fillStyle = glow;
+  ctx.fillRect(sx - sr * 3.2, sy - sr * 3.2, sr * 6.4, sr * 6.4);
+  ctx.fillStyle = lv.sunColor;
+  ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+  // mountain ridges across the lake
+  ridge(ctx, 238, 74, 1.7 + levelIdx, lv.far);
+  ridge(ctx, 252, 46, 4.2 + levelIdx * 2, lv.near);
+  // lake
+  ctx.fillStyle = grad(ctx, 248, H, lv.lake);
+  ctx.fillRect(0, 248, W, H - 248);
+  // sun path on the water
+  ctx.fillStyle = "rgba(255,230,170,.28)";
+  for (let i = 0; i < 16; i++) {
+    const y = 256 + i * 9, w = 14 + i * 4.5;
+    const jitter = Math.sin(i * 2.7 + levelIdx) * 9;
+    ctx.fillRect(sx - w / 2 + jitter, y, w, 3);
+  }
+  ripples(ctx, levelIdx * 3 + 1, "#ffffff");
+  // near shore with pines and houses
+  ctx.fillStyle = lv.shore;
+  ctx.beginPath();
+  ctx.moveTo(0, H); ctx.lineTo(0, 356);
+  ctx.quadraticCurveTo(180, 332, 340, 352);
+  ctx.quadraticCurveTo(470, 366, W, 350);
+  ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+  const dark = levelIdx === 2 ? "#0a1a2e" : "#2e2438";
+  pine(ctx, 44, 366, 1.15, dark); pine(ctx, 78, 372, 0.85, dark);
+  pine(ctx, 512, 364, 1.05, dark); pine(ctx, 540, 372, 0.8, dark);
+  house(ctx, 356, 362, 52, 38, levelIdx === 2 ? "#16283f" : "#6b4a52", dark, levelIdx > 0);
+  house(ctx, 118, 368, 44, 32, levelIdx === 2 ? "#132238" : "#7a5548", dark, levelIdx > 0);
+  boat(ctx, 452, 292, 0.72, dark, levelIdx === 2 ? "#cfd8e6" : "#f3ead8");
+  boat(ctx, 84, 306, 0.55, dark, null);
+}
+// ---------- the differences: variant "A" (Original) vs "B" (Echo) ----------
+function drawBird(ctx, x, y, s, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x - 11 * s, y); ctx.quadraticCurveTo(x - 4 * s, y - 7 * s, x, y);
+  ctx.quadraticCurveTo(x + 4 * s, y - 7 * s, x + 11 * s, y);
+  ctx.stroke();
+}
+function drawReeds(ctx, x, y, count, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.lineCap = "round";
+  for (let i = 0; i < count; i++) {
+    const dx = (i - (count - 1) / 2) * 11;
+    const hgt = 44 + ((i * 17) % 22);
+    ctx.beginPath();
+    ctx.moveTo(x + dx, y);
+    ctx.quadraticCurveTo(x + dx + 4, y - hgt * 0.6, x + dx + ((i % 3) - 1) * 7, y - hgt);
+    ctx.stroke();
+    ctx.fillStyle = "#8a5a33";
+    ctx.beginPath(); ctx.ellipse(x + dx + ((i % 3) - 1) * 7, y - hgt, 3.4, 8, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+function drawLantern(ctx, x, y, color) {
+  const glow = ctx.createRadialGradient(x, y, 2, x, y, 26);
+  glow.addColorStop(0, "rgba(255,190,90,.65)");
+  glow.addColorStop(1, "rgba(255,190,90,0)");
+  ctx.fillStyle = glow; ctx.fillRect(x - 26, y - 26, 52, 52);
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.ellipse(x, y, 10, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#7a3b2e";
+  ctx.fillRect(x - 5, y - 16, 10, 4); ctx.fillRect(x - 5, y + 12, 10, 4);
+}
+function paintDiff(ctx, lv, d, variant) {
+  const A = variant === "A";
+  ctx.save();
+  switch (d.kind) {
+    case "birds": {
+      const n = A ? 5 : 2;
+      const offs = [[0, 0, 1], [-34, 12, .8], [34, 10, .85], [-18, -16, .7], [20, -18, .75]];
+      for (let i = 0; i < n; i++) drawBird(ctx, d.x + offs[i][0], d.y + offs[i][1], offs[i][2], "#2e2438");
+      break;
+    }
+    case "sunring":
+      if (A) {
+        ctx.strokeStyle = "rgba(255,246,214,.9)"; ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.arc(d.x, d.y, 46, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "rgba(255,246,214,.45)"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(d.x, d.y, 57, 0, Math.PI * 2); ctx.stroke();
+      }
+      break;
+    case "moon":
+      if (lv.name === "Starry Harbor") {
+        if (!A) { // bite a crescent out of the shared moon disc
+          ctx.fillStyle = lv.sky[0];
+          ctx.beginPath(); ctx.arc(d.x + 13, d.y - 7, 21, 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = "#f4ecd2";
+        ctx.beginPath(); ctx.arc(d.x, d.y, 20, 0, Math.PI * 2); ctx.fill();
+        if (!A) {
+          ctx.fillStyle = lv.sky[0];
+          ctx.beginPath(); ctx.arc(d.x + 11, d.y - 6, 17, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      break;
+    case "sail":
+      boat(ctx, d.x, d.y + 16, 0.95, "#2e2438", A ? "#fff6e0" : null);
+      break;
+    case "buoy":
+      if (A) {
+        ctx.fillStyle = "#c93b30";
+        ctx.beginPath();
+        ctx.moveTo(d.x - 13, d.y + 12); ctx.lineTo(d.x + 13, d.y + 12);
+        ctx.lineTo(d.x + 7, d.y - 8); ctx.lineTo(d.x - 7, d.y - 8);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#f3ead8"; ctx.fillRect(d.x - 10, d.y - 1, 20, 5);
+        ctx.strokeStyle = "#2e2438"; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(d.x, d.y - 8); ctx.lineTo(d.x, d.y - 22); ctx.stroke();
+        ctx.fillStyle = "#e8b34b";
+        ctx.beginPath(); ctx.arc(d.x, d.y - 25, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(d.x, d.y + 15, 22, 5, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+      break;
+    case "reeds":
+      drawReeds(ctx, d.x, d.y + 26, A ? 6 : 2, "#2f4a3a");
+      break;
+    case "kite":
+      if (A) {
+        ctx.strokeStyle = "rgba(40,30,50,.7)"; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y + 20);
+        ctx.quadraticCurveTo(d.x - 26, d.y + 70, d.x - 58, d.y + 118);
+        ctx.stroke();
+        ctx.fillStyle = "#c93b30";
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y - 26); ctx.lineTo(d.x + 20, d.y); ctx.lineTo(d.x, d.y + 26); ctx.lineTo(d.x - 20, d.y);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "#e8b34b";
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y - 26); ctx.lineTo(d.x + 20, d.y); ctx.lineTo(d.x, d.y);
+        ctx.closePath(); ctx.fill();
+        for (let i = 1; i <= 3; i++) {
+          ctx.fillStyle = i % 2 ? "#2c7a8c" : "#e8b34b";
+          const tx = d.x - i * 7, ty = d.y + 26 + i * 15;
+          ctx.beginPath();
+          ctx.moveTo(tx - 7, ty); ctx.lineTo(tx + 7, ty); ctx.lineTo(tx, ty + 10);
+          ctx.closePath(); ctx.fill();
+        }
+      }
+      break;
+    case "lanterns": {
+      ctx.strokeStyle = "rgba(30,22,40,.85)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(d.x - 52, d.y + 44); ctx.lineTo(d.x - 52, d.y - 26); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(d.x + 52, d.y + 44); ctx.lineTo(d.x + 52, d.y - 26); ctx.stroke();
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(d.x - 52, d.y - 26);
+      ctx.quadraticCurveTo(d.x, d.y - 4, d.x + 52, d.y - 26);
+      ctx.stroke();
+      drawLantern(ctx, d.x - 34, d.y - 4, "#d94f30");
+      if (A) drawLantern(ctx, d.x, d.y + 4, "#e8b34b");
+      drawLantern(ctx, d.x + 34, d.y - 4, "#d94f30");
+      break;
+    }
+    case "window": { // a little shore tower; its window is lit only in the Original
+      ctx.fillStyle = "#241c33";
+      ctx.fillRect(d.x - 17, d.y - 6, 34, 62);
+      ctx.beginPath();
+      ctx.moveTo(d.x - 24, d.y - 6); ctx.lineTo(d.x, d.y - 34); ctx.lineTo(d.x + 24, d.y - 6);
+      ctx.closePath(); ctx.fill();
+      ctx.fillRect(d.x - 21, d.y + 22, 42, 6);
+      if (A) {
+        const glow = ctx.createRadialGradient(d.x, d.y + 10, 2, d.x, d.y + 10, 30);
+        glow.addColorStop(0, "rgba(255,205,110,.7)");
+        glow.addColorStop(1, "rgba(255,205,110,0)");
+        ctx.fillStyle = glow; ctx.fillRect(d.x - 30, d.y - 20, 60, 60);
+      }
+      ctx.fillStyle = A ? "#ffd98a" : "#0d1420";
+      ctx.fillRect(d.x - 8, d.y, 16, 20);
+      ctx.strokeStyle = "#241c33"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x, d.y + 20); ctx.stroke();
+      break;
+    }
+    case "boatlamp":
+      boat(ctx, d.x, d.y + 8, 0.8, "#241c33", null);
+      if (A) drawLantern(ctx, d.x, d.y - 34, "#e8b34b");
+      break;
+    case "shooting":
+      if (A) {
+        const g = ctx.createLinearGradient(d.x - 52, d.y - 26, d.x + 30, d.y + 16);
+        g.addColorStop(0, "rgba(255,255,255,0)");
+        g.addColorStop(1, "rgba(255,255,255,.95)");
+        ctx.strokeStyle = g; ctx.lineWidth = 3.4; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(d.x - 52, d.y - 26); ctx.lineTo(d.x + 30, d.y + 16); ctx.stroke();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath(); ctx.arc(d.x + 32, d.y + 17, 3.6, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+  }
+  ctx.restore();
+}
+// ---------- game state and play ----------
+const cvA = document.getElementById("cvA"), cvB = document.getElementById("cvB");
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let levelIdx = Math.min(2, Math.max(0, (parseInt(params.get("level") || "1", 10) || 1) - 1));
+let found = new Set(), hintsLeft = 3, seconds = 0, running = false, won = false;
+let hintIdx = -1, hintUntil = 0, lastFoundAt = 0, audio = null;
+
+function fmt(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function score() {
+  const base = found.size * 150 - Math.max(0, seconds - 30) * 2 - (3 - hintsLeft) * 60;
+  return Math.max(0, base + (won ? 300 : 0));
+}
+function chime(good) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audio.currentTime;
+    (good ? [660, 880, 1320] : [196, 147]).forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.14, t + i * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.35);
+      o.connect(g).connect(audio.destination);
+      o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.4);
+    });
+  } catch (e) { /* sound is optional */ }
+}
+function ring(ctx, d, color, width, scale) {
+  ctx.strokeStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.arc(d.x, d.y, d.r * scale, 0, Math.PI * 2); ctx.stroke();
+}
+function render() {
+  const lv = LEVELS[levelIdx];
+  const now = performance.now();
+  [["A", cvA], ["B", cvB]].forEach(([variant, cv]) => {
+    const ctx = cv.getContext("2d");
+    paintScene(ctx, lv, levelIdx);
+    lv.diffs.forEach((d) => paintDiff(ctx, lv, d, variant));
+    lv.diffs.forEach((d, i) => {
+      if (found.has(i)) {
+        const pop = Math.min(1, (now - lastFoundAt) / 260);
+        ring(ctx, d, "rgba(20,40,30,.55)", 7, 0.72 + 0.28 * pop);
+        ring(ctx, d, "#37e08b", 4, 0.72 + 0.28 * pop);
+      }
+    });
+    if (hintIdx >= 0 && now < hintUntil) {
+      const pulse = 1 + Math.sin(now / 130) * 0.14;
+      ring(ctx, lv.diffs[hintIdx], "#ffd23e", 5, pulse);
+    }
+  });
+  $("found").textContent = found.size + " / " + lv.diffs.length;
+  $("timer").textContent = fmt(seconds);
+  $("hints").textContent = hintsLeft;
+  $("score").textContent = score();
+  document.querySelectorAll("#levels button").forEach((b, i) =>
+    b.classList.toggle("active", i === levelIdx));
+}
+function startLevel(idx, presetFound, presetTime) {
+  levelIdx = idx;
+  found = new Set();
+  const n = Math.min(presetFound || 0, LEVELS[idx].diffs.length);
+  for (let i = 0; i < n; i++) found.add(i);
+  hintsLeft = 3; seconds = presetTime || 0;
+  won = found.size === LEVELS[idx].diffs.length;
+  running = !won; hintIdx = -1; lastFoundAt = performance.now() - 1000;
+  $("msg").textContent = won ? "Scene complete!" :
+    LEVELS[idx].name + " — find " + LEVELS[idx].diffs.length + " differences. Click either picture.";
+  render();
+}
+function win() {
+  won = true; running = false;
+  const stars = seconds <= 75 && hintsLeft === 3 ? "★★★" : seconds <= 150 ? "★★☆" : "★☆☆";
+  $("msg").textContent = "🎉 " + LEVELS[levelIdx].name + " complete in " + fmt(seconds) +
+    " — " + stars + " · score " + score() +
+    (levelIdx < 2 ? " · try the next scene above." : " · you echoed the whole lake!");
+  chime(true);
+}
+function onClick(ev, frame) {
+  if (won) return;
+  const cv = ev.currentTarget, rect = cv.getBoundingClientRect();
+  const x = (ev.clientX - rect.left) * W / rect.width;
+  const y = (ev.clientY - rect.top) * H / rect.height;
+  const lv = LEVELS[levelIdx];
+  let best = -1, bestDist = 1e9;
+  lv.diffs.forEach((d, i) => {
+    if (found.has(i)) return;
+    const dist = Math.hypot(x - d.x, y - d.y);
+    if (dist < d.r + 12 && dist < bestDist) { best = i; bestDist = dist; }
+  });
+  if (best >= 0) {
+    found.add(best); lastFoundAt = performance.now(); hintIdx = -1;
+    chime(true);
+    const left = lv.diffs.length - found.size;
+    $("msg").textContent = left === 0 ? "" :
+      "Found one! " + left + (left === 1 ? " difference" : " differences") + " to go.";
+    if (left === 0) win();
+  } else {
+    seconds += 5;
+    chime(false);
+    frame.classList.remove("shake"); void frame.offsetWidth; frame.classList.add("shake");
+    $("msg").textContent = "Not there — +5 seconds. Look again…";
+  }
+  render();
+}
+cvA.addEventListener("click", (e) => onClick(e, $("frameA")));
+cvB.addEventListener("click", (e) => onClick(e, $("frameB")));
+function useHint() {
+  if (won || hintsLeft <= 0) { if (!won) $("msg").textContent = "No hints left — trust your eyes."; return; }
+  const lv = LEVELS[levelIdx];
+  const remaining = lv.diffs.map((d, i) => i).filter((i) => !found.has(i));
+  if (!remaining.length) return;
+  hintIdx = remaining[Math.floor(Math.random() * remaining.length)];
+  hintUntil = performance.now() + 2600;
+  hintsLeft--;
+  $("msg").textContent = "A golden ring marks one difference…";
+  render();
+}
+$("hintBtn").addEventListener("click", useHint);
+$("restartBtn").addEventListener("click", () => startLevel(levelIdx));
+document.querySelectorAll("#levels button").forEach((b) =>
+  b.addEventListener("click", () => startLevel(parseInt(b.dataset.level, 10))));
+document.addEventListener("keydown", (e) => {
+  if (e.key === "h" || e.key === "H") useHint();
+  else if (e.key === "r" || e.key === "R") startLevel(levelIdx);
+  else if (["1", "2", "3"].includes(e.key)) startLevel(parseInt(e.key, 10) - 1);
+});
+setInterval(() => { if (running) { seconds++; render(); } }, 1000);
+(function loop() { if (hintIdx >= 0 && performance.now() < hintUntil) render(); requestAnimationFrame(loop); })();
+startLevel(levelIdx, parseInt(params.get("found") || "0", 10) || 0,
+           parseInt(params.get("time") || "0", 10) || 0);
+</script>
+</body>
+</html>
